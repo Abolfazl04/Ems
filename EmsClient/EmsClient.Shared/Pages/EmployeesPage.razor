@@ -1,0 +1,301 @@
+﻿@page "/Employees"
+@inject IEmployeeService EmployeeService
+@inject IDialogService Dialog
+@inject ISnackbar Snackbar
+@inject ICalendarService calService
+@inject HeaderButtonManager HeaderService;
+@inject NavigationManager Navigation
+
+<MudPaper Class="mt-3">
+    <MudDataGrid @ref="_grid"
+                 T="Employee"
+                 ServerData="LoadData"
+                 Class="mt-t"
+                 Hover="true"
+                 MultiSelection="true"
+                 SelectOnRowClick="true"
+                 SelectedItemsChanged="OnChange"
+                 ReadOnly="true"
+                 RowContextMenuClick="OpenMenuContent">
+
+        <Columns>
+            <SelectColumn T="Employee"/>
+            <PropertyColumn Property="e => e.Id" />
+            <PropertyColumn Property="e => e.FirstName" />
+            <PropertyColumn Property="e => e.LastName" />
+            <PropertyColumn Property="e => e.Position" />
+            <PropertyColumn Property="e => e.HireDate" />
+            <PropertyColumn Property="e => e.Age" />
+        </Columns>
+
+        <PagerContent>
+            <MudDataGridPager T="Employee" />
+        </PagerContent>
+    </MudDataGrid>
+</MudPaper>
+
+<MudPaper Class="mt-6" Outlined="true" Width="Auto" Style="display:inline-block">
+
+    <MudButton OnClick="async () => await Reload()">
+        Reload
+    </MudButton>
+
+    <MudButton OnClick="async () => await OpenAddDialog()">
+        <MudIcon Icon="@Icons.Material.Filled.Add" />
+    </MudButton>
+
+    @* <MudButton OnClick="async () => await OpenDeleteDialog()">
+        <MudIcon Icon="@Icons.Material.Filled.Delete" Color="Color.Error" />
+    </MudButton> *@
+</MudPaper>
+<MudMenu PositionAtCursor="true" @ref="_contextMenu" id="_contextMenu">
+    <MudMenuItem Icon="@Icons.Material.Filled.Info" OnClick="GoToLogs">
+        View @ContextRow.FullName Logs
+    </MudMenuItem>
+    <MudMenuItem Icon="@Icons.Material.Filled.AccessTime" OnClick="GoToShifts">
+        Set @ContextRow.FullName shifts
+    </MudMenuItem>
+</MudMenu>
+@code {
+    private List<Employee> Employees = new();
+    private HashSet<Employee> SelectedEmployees = new();
+    private readonly DialogOptions dialogOptions = new() { BackdropClick = false };
+    private MudMenu _contextMenu = null!;
+    private Employee ContextRow = new();
+    private MudDataGrid<Employee> _grid;
+
+    protected override async Task OnInitializedAsync()
+    {        
+        StateHasChanged();
+    }
+
+    private async Task Reload()
+    {   
+        await _grid.ReloadServerData();
+        SelectedEmployees = new();
+        HeaderService.ClearButtons();
+    }
+
+    private async Task<GridData<Employee>> LoadData(GridState<Employee> state)
+    {
+        var DataGrid = await EmployeeService.GetEmployeesDataGridAsync(
+            new BaseQuery
+            {
+                Skip = (state.Page * state.PageSize),
+                Take = state.PageSize
+            }
+        );
+        if(DataGrid is null)
+        {
+            return new GridData<Employee>
+            {
+                Items = new List<Employee>(),
+                TotalItems = 0
+            }; 
+        }
+        foreach (var item in DataGrid.CurrentItems)
+        {
+            if(item.HireDate.HasValue)
+                item.HireDate =DateOnly.FromDateTime(calService.GetPersianDateToDate(item.HireDate.Value.ToDateTime(TimeOnly.MinValue)));
+        }
+        return new GridData<Employee>
+        {
+            Items = DataGrid.CurrentItems,
+            TotalItems = DataGrid.TotalItems
+        }; 
+    }
+
+    private void OnChange(HashSet<Employee> set)
+    {
+        SelectedEmployees = set;
+        if(SelectedEmployees.Count() == 0)
+        {
+            HeaderService.ClearButtons();
+        }
+        else if (SelectedEmployees.Count() == 1)
+        {
+            HeaderService.ClearButtons();
+            var EditInfo = new ButtonInitInfo()
+            {
+                OnClick = EventCallback.Factory.Create<MouseEventArgs>(this,
+                async (args) => await OpenEditDialog(SelectedEmployees.First())),
+                Type = Models.ButtonType.Edit
+            };                
+            var DeleteInfo = new ButtonInitInfo()
+            {
+                OnClick = EventCallback.Factory.Create<MouseEventArgs>(this,
+                async (args) => await OpenDeleteDialog(SelectedEmployees.First())),
+                Type = Models.ButtonType.Delete
+            };
+            HeaderService.AddButtonsRange(new List<ButtonInitInfo> { DeleteInfo, EditInfo });             
+        }
+        else if (SelectedEmployees.Count() > 1)
+        {
+            HeaderService.ClearButtons();
+            var DeleteRangeInfo = new ButtonInitInfo()
+            {
+                OnClick = EventCallback.Factory.Create<MouseEventArgs>(this,
+                async (args) => await OpenDeleteRangeDialog(SelectedEmployees.ToList())),
+                Type = Models.ButtonType.DeleteRange
+            };
+            HeaderService.AddButton(DeleteRangeInfo);
+        }
+        var OldEmps = SelectedEmployees.Where(e => e.Age > 15).ToList();
+        if(OldEmps.Count()>0 && OldEmps is not null)
+        {
+            var HBDInfo = new ButtonInitInfo()
+            {
+                OnClick = EventCallback.Factory.Create<MouseEventArgs>(this,
+                async (args) => await SayHBD(OldEmps)),
+                Type = Models.ButtonType.HBD
+            };
+            HeaderService.AddButton(HBDInfo);                        
+        }
+
+    }
+
+    private async Task SayHBD(List<Employee> Emps)
+    {
+        foreach (var Emp in Emps)
+        {
+             Snackbar.Add($"Happy Birthday {Emp.FirstName}",Severity.Success);
+        }
+    }
+
+    private async Task OpenMenuContent(DataGridRowClickEventArgs<Employee> args)
+    {
+        ContextRow = args.Item;
+        await _contextMenu.OpenMenuAsync(args.MouseEventArgs);
+    }
+
+    private void GoToLogs()
+    {
+        Navigation.NavigateTo($"/LogPage?id={ContextRow.Id}");
+    }
+    private void GoToShifts()
+    {
+        Navigation.NavigateTo($"/ShiftManagementPage?id={ContextRow.Id}");
+    }
+
+    #region Add
+    private async Task OpenAddDialog()
+    {
+        DialogParameters parameters = new();
+
+        var dialog = await Dialog.ShowAsync<AddDialog<EmployeeDto>>("Add New Employee", parameters, dialogOptions);
+        var result = await dialog.Result;
+        if (result is not null && !result.Canceled)
+        {
+            var Entity = result.Data as EmployeeDto;
+            await AddEmployee(Entity);
+        }
+    }
+
+    private async Task AddEmployee(EmployeeDto employeeDto)
+    {
+        HeaderService.ClearButtons();
+
+        var diff = DateTime.Now - employeeDto.BirthDate?.ToDateTime(TimeOnly.MinValue);
+        if (diff is not null && diff.Value.TotalDays/365.25 < 15)
+        {
+            Snackbar.Add("Employee's age can not be under 15. Save was canceled", Severity.Warning);
+            return;
+        }
+        Employee employee = new(employeeDto);
+        await EmployeeService.AddEmployeeAsync(employee);
+        await Reload();
+        Snackbar.Add($"{employee.FullName} was added successfully", Severity.Success);
+    }
+    #endregion
+
+    #region Edit
+    private async Task OpenEditDialog(Employee employee)
+    {
+        EmployeeDto employeeDto = new EmployeeDto(employee);
+        var parameters = new DialogParameters<EditDialog<EmployeeDto>> {{ x => x.Entity, employeeDto}};
+        var dialog = await Dialog.ShowAsync<EditDialog<EmployeeDto>>($"Edit {employee.FullName}", parameters, dialogOptions);
+        var result = await dialog.Result;
+        if (result is not null && !result.Canceled)
+        {
+            var EditedEntity = (EmployeeDto)result.Data;
+            Employee editedEmployee = new(EditedEntity)
+            {
+                Id = employee.Id
+            };
+            await EditEmployee(editedEmployee);
+        }
+    }
+    private async Task EditEmployee(Employee editedEmployee)
+    {
+        var diff = DateTime.Now - editedEmployee.BirthDate?.ToDateTime(TimeOnly.MinValue);
+        if (diff is not null && diff.Value.Days/365.25 < 15)
+        {
+            Snackbar.Add("Employee's age can not be under 15. Edit was canceled", Severity.Warning);
+            return;
+        }
+        var emp = await EmployeeService.EditEmployeeAsync(editedEmployee);
+        if(emp is not null)
+        {
+            await Reload();
+            Snackbar.Add($"{editedEmployee.FullName} was edited successfully", Severity.Success);
+            return;
+        }
+        Snackbar.Add("There was an error", Severity.Error);
+
+    }
+    #endregion
+
+    #region Delete
+    private async Task OpenDeleteDialog(Employee Emp)
+    {
+        string customMessage = "The Employees Logs and work shifts will also be deleted !";
+        var parameters = new DialogParameters<DeleteDialog> { { x => x.Names, new List<string>{ Emp.FullName } },{x=>x.CustomMessage , customMessage } };
+        var dialog = await Dialog.ShowAsync<DeleteDialog>("", parameters, dialogOptions);
+        var result = await dialog.Result;
+        if (result is not null && !result.Canceled)
+        {
+            HeaderService.ClearButtons();
+            var deleteResult = await EmployeeService.DeleteEmployeeAsync(Emp.Id);
+            if (deleteResult)
+            {
+                Snackbar.Add($"{Emp.FullName} was deleted successfully", Severity.Success);
+                await Reload();
+                return;
+            }
+            Snackbar.Add("There was an error deleting", Severity.Warning);
+        }
+    }
+    private async Task OpenDeleteRangeDialog(List<Employee> Emps)
+    {
+        List<string> names = new();
+        names = Emps.Select(e => e.FullName).ToList();
+
+        string customMessage = "The Employees Logs and work shifts will also be deleted !";
+        var parameters = new DialogParameters<DeleteDialog> { { x => x.Names, names }, { x => x.CustomMessage, customMessage } };
+        var dialog = await Dialog.ShowAsync<DeleteDialog>("", parameters, dialogOptions);
+        var result = await dialog.Result;
+        if (result is not null && !result.Canceled)
+        {
+            HeaderService.ClearButtons();
+            foreach (var Emp in Emps)
+            {
+                var deleteResult = await EmployeeService.DeleteEmployeeAsync(Emp.Id);
+                if (deleteResult)
+                {
+                    Snackbar.Add($"{Emp.FullName} was deleted successfully", Severity.Success);
+                }
+                else
+                {                    
+                    Snackbar.Add($"There was an error deleting {Emp.FullName}", Severity.Warning);
+                }
+            }
+            await Reload();
+            return;
+
+        }
+    }
+    #endregion
+
+
+
+}

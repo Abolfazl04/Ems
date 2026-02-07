@@ -1,0 +1,6 @@
+@EmsServer_HostAddress = http://localhost:5032
+
+GET {{EmsServer_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

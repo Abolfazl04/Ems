@@ -1,0 +1,97 @@
+﻿@inherits LayoutComponentBase
+@inject HeaderButtonManager HeaderService;
+
+<link href="https://fonts.googleapis.com/css?family=Roboto:300,400,500,700&display=swap" rel="stylesheet" />
+<link href="_content/MudBlazor/MudBlazor.min.css?v=@(MudBlazor.Metadata.Version)" rel="stylesheet" />
+@* Required *@
+<MudThemeProvider Theme="@_theme" IsDarkMode="@_isDarkMode" />
+<MudPopoverProvider />
+
+@* Needed for dialogs *@
+<MudDialogProvider />
+
+@* Needed for snackbars *@
+<MudSnackbarProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="1">
+        <MudText Typo="Typo.body1" Class="ml-1">Employee Management</MudText>
+        <MudGrid Class="ml-20 mt-1">
+            @if (HeaderService.GetButtons() is not null && HeaderService.GetButtons().Count > 0)
+            {            
+                @foreach (var button in HeaderService.GetButtons())
+                {
+                    <MudButton Variant="@button.Variant"
+                               Color="@button.Color"
+                               Disabled="@button.Disabled"                    
+                               OnClick="@button.OnClick"
+                               StartIcon="@button.Icon"
+                               Class="ml-2">
+                       
+                               @button.Text
+                    </MudButton>            
+                }
+            }
+        </MudGrid>
+        <MudSpacer />
+        <MudIconButton Icon="@(DarkLightModeButtonIcon)" Color="Color.Inherit" OnClick="@DarkModeToggle" />
+    </MudAppBar>
+    @if (_drawerReady)
+    {
+    <MudDrawer id="nav-drawer" @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="2">
+        <NavMenu />
+    </MudDrawer>
+    }
+    <MudMainContent Class="pt-16 pa-4">
+        @Body
+    </MudMainContent>
+</MudLayout>
+
+
+<div id="blazor-error-ui">
+    An unhandled error has occurred.
+    <a href="" class="reload">Reload</a>
+    <a class="dismiss">🗙</a>
+</div>
+@code {
+    private bool _drawerOpen = true;
+    private bool _isDarkMode = true;
+    private MudTheme? _theme = null;
+    private bool _drawerReady = false;
+    private List<HeaderButton> CurrentButtons = new();
+
+    protected override void OnInitialized()
+    {
+        HeaderService.OnButtonsChanged += StateHasChanged;
+        base.OnInitialized();
+    }
+   
+
+
+    private void DrawerToggle()
+    {
+        _drawerOpen = !_drawerOpen;
+    }
+
+    private void DarkModeToggle()
+    {
+        _isDarkMode = !_isDarkMode;
+    }
+
+
+    public string DarkLightModeButtonIcon => _isDarkMode switch
+    {
+        true => Icons.Material.Rounded.AutoMode,
+        false => Icons.Material.Outlined.DarkMode,
+    };
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Delay to allow BlazorWebView DOM to be ready
+            await Task.Delay(50);
+            _drawerReady = true;
+            StateHasChanged();
+        }
+    }
+}

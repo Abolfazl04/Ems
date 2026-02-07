@@ -1,0 +1,4 @@
+wwwroot\app.css
+wwwroot\index.html
+C:\Users\amora\source\repos\EmsClient\EmsClient\wwwroot\index.html
+C:\Users\amora\source\repos\EmsClient\EmsClient\wwwroot\app.css

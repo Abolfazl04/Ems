@@ -1,0 +1,105 @@
+﻿@page "/LogPage"
+@inject IEmployeeService EmployeeService
+@inject ILogService LogService
+
+
+<MudPaper Class="p-4 mt-5">
+
+
+<MudStack AlignItems="AlignItems.Start" Class="mt-3 ml-5 sp" >
+    <MudForm @ref="Form" @bind-IsValid="@Success">
+    
+    
+        <MudSelect @bind-Value="SelectedEmployee"
+                   Variant="Variant.Outlined"
+                   Label="Employee"
+                   Margin="Margin.Normal"
+                   FitContent="true"
+                   Required = "true"
+                   RequiredError="This Field is required"
+                   Clearable="true"
+                   Class="mb-6">
+            @if(AllEmployees != null && AllEmployees.Count > 0)
+            {
+                @foreach (var emp in AllEmployees)
+                {
+                    <MudSelectItem Value="emp">@emp.FullName</MudSelectItem>
+                }
+            }
+        
+        </MudSelect>
+        
+        <MudDateRangePicker PickerVariant="@PickerVariant.Dialog"
+                          Clearable="true"
+                          @bind-DateRange="@dateRange"
+                          Margin="Margin.Dense" 
+                          Label="Date Range"                        
+                          Culture="@PersianCulture()"
+                          Required="true"
+                          RequiredError="This Field is required"
+                          Variant="Variant.Outlined"/>
+    </MudForm>   
+    <MudButton OnClick="async() => await Search()">Search</MudButton>
+
+</MudStack>
+
+</MudPaper>
+
+@if(RequestedLogs != null && RequestedLogs.Count > 0)
+{
+    foreach(var log in RequestedLogs)
+    {
+        <MudText>@log.Employee.FullName @log.Timestamp.ToString() @log.LogAction.ToString()</MudText>
+    }
+}
+@if(RequestedLogs == null)
+{
+    <MudText Color="Color.Error">No results were found</MudText>
+}
+@code {
+
+    [SupplyParameterFromQuery(Name = "id")]
+    public int? UserId { get; set; }
+
+    DateRange? dateRange { get; set; }
+    Employee? SelectedEmployee;
+    List<Employee>? AllEmployees = new();
+    MudForm Form;
+    List<LogInfo> RequestedLogs = new();
+    bool Success;
+    protected override async Task OnInitializedAsync()
+    {
+        await GetEmployees();
+        if (UserId is not null 
+            && UserId != 0 
+            && AllEmployees is not null 
+            && AllEmployees.Count() > 0)
+        {
+            SelectedEmployee = AllEmployees.Where(e => e.Id == UserId).FirstOrDefault();
+        }
+        await base.OnInitializedAsync();
+    }
+
+    private async Task GetEmployees()
+    {
+        AllEmployees = await EmployeeService.GetEmployeesAsync(null);
+    }
+    private CultureInfo PersianCulture()
+    {
+        PersianDatePicker pd = new();
+        return pd.GetPersianCulture();
+    }
+    private async Task Search()
+    {
+        await Form.Validate();
+        if (!Success) 
+            return;
+        RequestedLogs = await LogService.GetLogs(new LogFilters
+        {
+            EmployeeId = SelectedEmployee.Id,
+            FromDate = dateRange.Start,
+            ToDate = dateRange.End
+        });
+        StateHasChanged();
+    }
+}

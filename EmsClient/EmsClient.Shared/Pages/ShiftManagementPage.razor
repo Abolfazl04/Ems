@@ -1,0 +1,225 @@
+﻿@page "/ShiftManagementPage"
+@inject IEmployeeService EmployeeService
+@inject ISnackbar Snackbar
+
+<MudStack AlignItems="AlignItems.Start" Class="mt-3 ml-5 sp">
+    <MudForm @ref="Form" @bind-IsValid="@Success">
+
+
+        <MudSelect T="Employee"                   
+                   Value="SelectedEmployee"
+                   Variant="Variant.Outlined"
+                   Label="Employee"
+                   Margin="Margin.Normal"
+                   FitContent="true"
+                   Required="true"
+                   RequiredError="This Field is required"
+                   Clearable="true"
+                   Class="mb-6"
+                   ValueChanged="@(v => OnEmployeeChanged(v))">
+            @if (AllEmployees != null && AllEmployees.Count > 0)
+            {
+                @foreach (var emp in AllEmployees)
+                {
+                    <MudSelectItem Value="emp">@emp.FullName</MudSelectItem>
+                }
+            }
+
+        </MudSelect>   
+        @if (EmployeeSelected)
+        { 
+            <MudSelect T="DaysOfTheWeek"
+                       SelectedValues="SelectedDays"
+                       SelectedValuesChanged="@(v => SetSelectedDays(v))"
+                       Label="Working Days"
+                       MultiSelection="true"
+                       Disabled = "!EmployeeSelected">
+
+                @foreach (var day in Days)
+                {
+                    <MudSelectItem Value="day">@day.ToString()</MudSelectItem>
+                }
+            </MudSelect>
+        }
+    </MudForm> 
+    @if (EmployeeSelected)
+    {
+        @if(WorkShifts.Count == 0)
+        {
+            <MudText Class="mt-5">No shifts assigned. Please select working days to create shifts.</MudText>
+        }
+        @foreach (var shift in WorkShifts)
+        {
+            <MudPaper Class="p-3" Outlined="true" @key="shift.DayOfTheWeek">
+                <MudStack class="p-1 ma-2">
+                <MudText Class="mr-2">@shift.DayOfTheWeek.ToString()</MudText>
+                    <MudStack Class="ma-3">
+                        <MudTimePicker Label="Start of the shift" @bind-Time="shift.Start" />
+                        <MudTimePicker Label="End of the shift" @bind-Time="shift.End" />
+                    </MudStack>
+                <MudDivider/>
+                    @if(shift.Start.HasValue && shift.End.HasValue)
+                    {
+                        <MudText Class="mr-2">@shift.Duration.ToString() Hours</MudText>
+
+                    }
+                </MudStack>
+            </MudPaper>
+        }
+    }
+</MudStack>
+@if (EmployeeSelected && WorkShifts.Count > 0)
+{
+    <MudButton OnClick="async() => await SaveShifts()">Save Shifts</MudButton>
+}
+@code
+{
+    List<Employee>? AllEmployees = new();
+    Employee? SelectedEmployee ;
+    List<DaysOfTheWeek> Days = new();
+    TimeSpan? _time = new TimeSpan(9, 0, 0);
+    IEnumerable<DaysOfTheWeek> SelectedDays = new HashSet<DaysOfTheWeek>();
+    List<WorkShiftDto> WorkShifts = new();
+    MudForm Form;
+    bool Success;
+    bool EmployeeSelected = false;
+    List<WorkShifts> CurrentShifts = new();
+
+    [SupplyParameterFromQuery(Name = "id")]
+    public int? UserId { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+
+        await GetEmployees();
+        if (UserId is not null
+                   && UserId != 0
+                   && AllEmployees is not null
+                   && AllEmployees.Count() > 0)
+        {
+            SelectedEmployee = AllEmployees.Where(e => e.Id == UserId).First();
+            await OnEmployeeChanged(SelectedEmployee);
+    }
+        await base.OnInitializedAsync();
+        Days = Enum.GetValues(typeof(DaysOfTheWeek))
+                         .Cast<DaysOfTheWeek>()
+                         .ToList(); ;
+    }
+    private void SetSelectedDays(IEnumerable<DaysOfTheWeek> newValues)
+    {
+        SelectedDays = newValues.ToList();
+        OnDaysChanged();
+        StateHasChanged();
+    }
+    private void OnDaysChanged()
+    {
+        var deletedList = new List<WorkShiftDto>();
+        foreach (var day in SelectedDays)
+        {
+            if (!WorkShifts.Any(ws => ws.DayOfTheWeek == day))
+            {           
+                WorkShifts.Add(new WorkShiftDto { EmployeeId = SelectedEmployee.Id, DayOfTheWeek = day, Start = new TimeSpan(9, 0, 0), End = new TimeSpan(21, 0, 0)});
+            }
+        }
+        foreach (var shift in WorkShifts)
+        {
+            if (!SelectedDays.Contains(shift.DayOfTheWeek))
+            {
+                deletedList.Add(shift);
+            }
+        }
+        foreach (var deletedShift in deletedList)
+        {
+            WorkShifts.Remove(deletedShift);
+        }
+        WorkShifts.Sort((a, b) => a.DayOfTheWeek.CompareTo(b.DayOfTheWeek));
+
+    }
+
+    private async Task OnEmployeeChanged(Employee emp)
+    {
+        SelectedEmployee = emp;
+        EmployeeSelected = emp != null;
+        StateHasChanged();
+        if(emp is not null)
+        {    
+            await GetEmployeeShifts(emp);
+        }
+    }
+
+    private async Task GetEmployees()
+    {
+        AllEmployees = await EmployeeService.GetEmployeesAsync(null);
+    }
+
+    private async Task SaveShifts()
+    {
+        var Shifts = GetShiftsFromDto(WorkShifts);
+        bool result = await EmployeeService.SaveNewShiftPlan(Shifts);
+        if(result)
+        {
+            Snackbar.Add("Shifts saved successfully", Severity.Success);
+            if (SelectedEmployee is not null)
+            {
+                await OnEmployeeChanged(SelectedEmployee);
+            }
+        }
+    }
+
+    private async Task GetEmployeeShifts(Employee employee)
+    {
+        if(employee == null)
+        {
+            WorkShifts.Clear();
+            SelectedDays = new HashSet<DaysOfTheWeek>();
+            StateHasChanged();
+            return;
+        }
+        CurrentShifts = await EmployeeService.GetShifts(employee.Id);
+        WorkShifts = GetDtoFromShifts(CurrentShifts);
+        var days = WorkShifts
+                    .Select(ws => ws.DayOfTheWeek)
+                    .ToHashSet();
+        SetSelectedDays(days);
+        StateHasChanged();
+    }
+
+
+    private List<WorkShifts> GetShiftsFromDto(List<WorkShiftDto> ShiftDto)
+    {
+        List<WorkShifts> shifts = new();
+        foreach(var dto in ShiftDto)
+        {
+            shifts.Add(new WorkShifts
+            {
+                EmployeeId = dto.EmployeeId,
+                DayOfTheWeek = dto.DayOfTheWeek,
+                Start = TimeOnly.FromTimeSpan(dto.Start ?? new TimeSpan(9, 0, 0)),
+                End = TimeOnly.FromTimeSpan(dto.End ?? new TimeSpan(12, 0, 0)),
+                Employee = SelectedEmployee
+            });
+        }
+        return shifts;
+
+    }
+
+    private List<WorkShiftDto> GetDtoFromShifts(List<WorkShifts> shifts)
+    {
+        if(shifts == null || shifts.Count == 0)
+        {
+            return new List<WorkShiftDto>();
+        }
+        List<WorkShiftDto> shiftDtos = new();
+        foreach(var shift in shifts)
+        {
+            shiftDtos.Add(new WorkShiftDto
+            {
+                EmployeeId = shift.EmployeeId,
+                DayOfTheWeek = shift.DayOfTheWeek,
+                Start = shift.Start.ToTimeSpan(),
+                End = shift.End.ToTimeSpan()
+            });
+        }
+        return shiftDtos;
+    }
+}

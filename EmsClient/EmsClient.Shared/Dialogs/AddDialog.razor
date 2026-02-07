@@ -1,0 +1,132 @@
+﻿@inject IDialogService DialogService
+
+@typeparam TEntity
+
+
+<MudDialog>
+    <DialogContent>
+        <MudForm @ref="Form" @bind-IsValid="@Success">
+            @foreach(var property in properties)
+            {
+                @if(property.PropertyType == typeof(string))
+                {
+                    <MudTextField T="string"
+                                  Label="@property.Name"
+                                  Value="@( (string?)property.GetValue(Entity) )"
+                                  ValueChanged="@( v => property.SetValue(Entity, v) )"                                  
+                                  Required="true"
+                                  RequiredError="This field is required"
+                                  Immediate="true"
+                                  Class="mt-5" />
+
+                }             
+                @if (property.PropertyType == typeof(int))
+                {
+                    <MudTextField T="int"
+                                  Label="@property.Name"
+                                  Value="@( (int)property.GetValue(Entity) )"
+                                  ValueChanged="@( v => property.SetValue(Entity, v) )"
+                                  Required="true"
+                                  RequiredError="This field is required"
+                                  Immediate="true"
+                                  Class="mt-5" />
+
+                }
+                @if (property.PropertyType == typeof(int?))
+                {
+                    <MudTextField T="int"
+                                  Label="@property.Name"
+                                  Value="@( (int)property.GetValue(Entity) )"
+                                  ValueChanged="@( v => property.SetValue(Entity, v) )"
+                                  Immediate="true"
+                                  Class="mt-5" />
+
+                }
+                @if (property.PropertyType == typeof(DateOnly))
+                {
+
+                    <MudDatePicker Label="@property.Name"
+                                   DateChanged="@( v => SetDate(property,v))"
+                                   Class="mt-3"
+                                   ShowToolbar="false"
+                                   Required="true"
+                                   RequiredError="This field is required"
+                                   Culture="@PersianCulture()"
+                                   TitleDateFormat="dddd, dd MMMM" />
+
+                }
+                @if (property.PropertyType == typeof(DateOnly?))
+                {
+                  
+                    <MudDatePicker Label="@property.Name"
+                                   DateChanged="@( v => SetDate(property,v))"
+                                   Class="mt-3"
+                                   ShowToolbar="false"
+                                   Culture="@PersianCulture()"
+                                   TitleDateFormat="dddd, dd MMMM" />
+
+                }
+            }
+           
+        </MudForm>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" OnClick="Submit">OK</MudButton>
+    </DialogActions>
+</MudDialog>
+@code {
+    [Parameter] public TEntity Entity { get; set; } = Activator.CreateInstance<TEntity>()!;
+    PropertyInfo[] properties;
+    bool Success;
+    MudForm Form;
+
+    List<DateTime> dates = new();
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        properties = typeof(TEntity).GetProperties();
+        await HasDate();
+        await base.OnInitializedAsync();
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+
+    public async Task Submit()
+    {
+        await Form.Validate();
+        if (Success)
+        {
+            MudDialog.Close(DialogResult.Ok(Entity));
+        }
+    }
+    private async Task<bool> HasDate()
+    {
+        foreach (var property in properties)
+        {
+            if (property.PropertyType == typeof(DateOnly?) || property.PropertyType == typeof(DateOnly))
+            {
+                dates.Add(DateTime.Now);
+            }  
+
+        }
+        if (dates.Count > 0)
+        {
+            return true;
+        }
+        return false;
+    }
+    private void SetDate(PropertyInfo property, DateTime? value)
+    {       
+        var t = DateOnly.FromDateTime(value ?? DateTime.MinValue);
+        property.SetValue(Entity, t);
+    }
+    private CultureInfo PersianCulture()
+    {
+        PersianDatePicker pd = new();
+        return pd.GetPersianCulture();
+    }
+}

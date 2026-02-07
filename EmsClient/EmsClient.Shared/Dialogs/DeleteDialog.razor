@@ -1,0 +1,38 @@
+﻿@inject IDialogService DialogService
+
+<MudDialog>
+    <DialogContent>
+        @foreach (var name in Names)
+        {
+            <MudText>- @name</MudText>
+        }
+        <MudText>  will be deleted for Ever !</MudText>
+        @if (CustomMessage is not null && CustomMessage.Length > 0)
+        {
+            <MudText>@CustomMessage</MudText>
+        }
+        <MudText Class="mt-2">Confirm Delete</MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Error" OnClick="Submit">Delete</MudButton>
+    </DialogActions>
+</MudDialog>
+
+
+@code{
+    [Parameter]
+    public List<string> Names { get; set;}
+    [Parameter]
+    public string CustomMessage { get; set;}
+
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; }
+
+    public async Task Submit()
+    {
+        MudDialog.Close(DialogResult.Ok(Names));  
+    }
+    private void Cancel() => MudDialog.Cancel();
+
+}

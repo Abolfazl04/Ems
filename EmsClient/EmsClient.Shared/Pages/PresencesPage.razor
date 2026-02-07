@@ -1,0 +1,147 @@
+﻿@page "/PresencesPage"
+@inject IEmployeeService EmployeeService
+@inject ILogService LogService
+@inject ICalendarService CalendarService
+
+<MudPaper Class="p-4 mt-5">
+
+
+    <MudStack AlignItems="AlignItems.Start" Class="mt-3 ml-5 sp">
+        <MudForm @ref="Form" @bind-IsValid="@Success">
+
+
+            <MudSelect T="Employee"
+                       Value="SelectedEmployee"
+                       ValueChanged="@(v => OnEmployeeChanged(v))"
+                       Variant="Variant.Outlined"
+                       Label="Employee"
+                       Margin="Margin.Normal"
+                       FitContent="true"
+                       Required="true"
+                       RequiredError="This Field is required"
+                       Clearable="true"
+                       Class="mb-6">
+                @if (AllEmployees != null && AllEmployees.Count > 0)
+                {
+                    @foreach (var emp in AllEmployees)
+                    {
+                        <MudSelectItem Value="emp">@emp.FullName</MudSelectItem>
+                    }
+                }
+
+            </MudSelect>
+
+            <MudDateRangePicker PickerVariant="@PickerVariant.Dialog"
+                                Clearable="true"
+                                @bind-DateRange="@dateRange"
+                                Margin="Margin.Dense"
+                                Label="Date Range"
+                                Culture="@PersianCulture()"
+                                Required="true"
+                                RequiredError="This Field is required"
+                                Variant="Variant.Outlined" />
+        </MudForm>
+        <MudButton OnClick="async () => await Search()">Search</MudButton>
+
+    </MudStack>
+
+</MudPaper>
+
+@if (RequestedPresences != null && RequestedPresences.Count > 0 && SelectedEmployee is not null)
+{
+    <MudText class="mt-2">@SelectedEmployee.FullName : </MudText>
+    <MudDivider/>
+    foreach (var presence in RequestedPresences)
+    {
+        string message = @PresenceToString(presence);
+        if (message.Contains("not filled"))
+        {
+            <MudText Color="Color.Warning" Class="mt-2">@message</MudText>
+        }
+        else
+        {
+            <MudText Class="mt-2">@message</MudText>
+        }
+    }
+}
+@if (RequestedPresences == null)
+{
+    <MudText Color="Color.Error">No results were found</MudText>
+}
+@code {
+    DateRange? dateRange { get; set; }
+    Employee? SelectedEmployee;
+    List<Employee>? AllEmployees = new();
+    MudForm Form;
+    List<Presence> RequestedPresences = new();
+    bool Success;
+    protected override async Task OnInitializedAsync()
+    {
+        await GetEmployees();
+        await base.OnInitializedAsync();
+    }
+
+    private async Task GetEmployees()
+    {
+        AllEmployees = await EmployeeService.GetEmployeesAsync(null);
+    }
+    private CultureInfo PersianCulture()
+    {
+        PersianDatePicker pd = new();
+        return pd.GetPersianCulture();
+    }
+    private async Task Search()
+    {
+        await Form.Validate();
+        if (!Success)
+            return;
+        RequestedPresences = await LogService.GetPresences(new LogFilters
+        {
+            EmployeeId = SelectedEmployee.Id,
+            FromDate = dateRange.Start,
+            ToDate = dateRange.End
+        });
+        StateHasChanged();
+    }
+    private string PresenceToString(Presence p)
+    {
+        var date = CalendarService.GetPersianDateToString(new DateTime(p.Date.Year,p.Date.Month ,p.Date.Day));
+        string day = p.Date.DayOfWeek.ToString();
+        string duration = string.Empty;
+        if(p.CheckOutTime is null)
+        {
+            return date + " | " + day + " | " + "Check out time for this shift was not filled";
+        }
+        if (p.Duration.Value.Hours == 1)
+        {
+            duration += "1 hour and";
+        }
+        else if (p.Duration.Value.Hours > 1)
+        {
+            duration = p.Duration.Value.Hours.ToString() + " hours and ";
+        }
+        if (p.Duration.Value.Minutes == 1)
+        {
+            duration += "1 minute";
+        }
+        else if (p.Duration.Value.Minutes > 1)
+        {
+            duration += p.Duration.Value.Minutes.ToString() + " minutes";
+        }
+        if (p.Duration.Value.Hours == 0 && p.Duration.Value.Minutes == 0)
+        {
+            duration += "Less than 1 minute";
+        }
+        return date + " | " + day + " | " + duration;
+    }
+    private void OnEmployeeChanged(Employee emp)
+    {
+        if (emp is null)
+        {
+            RequestedPresences.Clear();
+            dateRange = new();
+        }
+        StateHasChanged();
+        SelectedEmployee = emp;
+    }
+}
